@@ -307,10 +307,15 @@
     if (IS_BIB) {
       if (p.bibStatus === 'Issued') {
         buzz([120, 80, 120]);
-        html += '<div class="alert alert-bad"><span class="ic">!</span><div><b>Already issued.</b><br>BIB handed over on ' + esc(p.bibIssuedAt) + (p.bibIssuedBy ? ' by ' + esc(p.bibIssuedBy) : '') + '. Do not issue again.</div></div>' +
+        html += '<div class="alert alert-bad"><span class="ic">!</span><div><b>Already issued.</b><br>BIB handed over on ' + esc(p.bibIssuedAt) + (p.bibIssuedBy ? ' by ' + esc(p.bibIssuedBy) : '') +
+          (p.collectedBy ? '<br>Collected by: <b>' + esc(p.collectedBy) + '</b>' : '') + '. Do not issue again.</div></div>' +
           '<button class="btn btn-dark" data-act="close">Scan next</button>';
       } else {
-        html += '<p class="muted" style="margin:0 0 14px">Check the participant\'s name (and ID if needed), hand over BIB <b>' + esc(p.bib) + '</b>, then confirm.</p>' +
+        html += '<p class="muted" style="margin:0 0 12px">Check the participant\'s name (and ID if needed), hand over BIB <b>' + esc(p.bib) + '</b>, then confirm.</p>' +
+          '<div style="margin:0 0 12px"><div class="muted" style="font-size:13px;font-weight:600;margin-bottom:6px">BIB collected by</div>' +
+          '<div style="display:flex;gap:8px"><button type="button" class="btn btn-dark btn-sm" id="cbSelf" data-act="cb-self" style="flex:1">Runner (self)</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" id="cbOther" data-act="cb-other" style="flex:1">Someone else</button></div>' +
+          '<div class="field hidden" id="cbNameWrap" style="margin-top:8px"><input id="cbName" placeholder="Name of the person collecting" autocomplete="off"></div></div>' +
           '<button class="btn btn-good" data-act="issue">✓ Confirm BIB Issued</button>' +
           '<button class="btn btn-ghost" style="margin-top:10px" data-act="close">Cancel</button>';
       }
@@ -340,12 +345,25 @@
   function closeSheet() { $('sheet').classList.add('hidden'); current = null; $('code').value = ''; scanMsg(cam.scanning ? 'Point at the QR code' : ''); }
 
   /* ---------- actions ---------- */
+  function setCollector(other) {
+    $('cbSelf').className = 'btn btn-sm ' + (other ? 'btn-ghost' : 'btn-dark');
+    $('cbOther').className = 'btn btn-sm ' + (other ? 'btn-dark' : 'btn-ghost');
+    $('cbNameWrap').classList.toggle('hidden', !other);
+    if (other) $('cbName').focus(); else $('cbName').value = '';
+  }
+
   function act(kind) {
+    if (kind === 'cb-self' || kind === 'cb-other') { setCollector(kind === 'cb-other'); return; }
     if (busy || !current) return;
+    var collectedBy = '';
+    if (IS_BIB && kind === 'issue' && $('cbNameWrap') && !$('cbNameWrap').classList.contains('hidden')) {
+      collectedBy = $('cbName').value.trim();
+      if (!collectedBy) { $('cbName').focus(); $('cbName').placeholder = 'Type the name of the person collecting'; buzz([60, 40, 60]); return; }
+    }
     busy = true;
     var btns = $('panel').querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
     var p = current;
-    var call = IS_BIB ? api('staffConfirmBib', S.pin, p.bib, S.name)
+    var call = IS_BIB ? api('staffConfirmBib', S.pin, p.bib, S.name, collectedBy)
       : api('staffMarkPresent', S.pin, p.bib, S.name, kind === 'present-issue');
     call.then(function (res) {
       busy = false;
@@ -361,7 +379,7 @@
       S.recent = S.recent.slice(0, 15); drawRecent();
       openSheet('<div class="done"><div class="tick">✓</div><h2>' + (IS_BIB ? 'BIB issued' : 'Marked present') + '</h2>' +
         '<p class="muted">#' + esc(res.p.bib) + ' · ' + esc(res.p.name) + '<br>' +
-        (IS_BIB ? 'Confirmation &amp; welcome message is being sent.' : (kind === 'present-issue' ? 'BIB issued and attendance recorded.' : 'Attendance recorded.')) + '</p></div>' +
+        (IS_BIB ? (res.p.collectedBy && res.p.collectedBy !== 'Self' ? 'Collected by: ' + esc(res.p.collectedBy.replace(/^Other: /, '')) + '<br>' : '') + 'Confirmation &amp; welcome message is being sent.' : (kind === 'present-issue' ? 'BIB issued and attendance recorded.' : 'Attendance recorded.')) + '</p></div>' +
         (IS_BIB ? '' : '<button class="btn btn-ghost" style="margin-bottom:10px" data-act="undo" data-bib="' + esc(res.p.bib) + '">Undo</button>') +
         '<button class="btn btn-dark" data-act="close">Scan next</button>');
       clearTimeout(window.__auto); window.__auto = setTimeout(function () { if (!$('sheet').classList.contains('hidden') && !busy) closeSheet(); }, 4000);
